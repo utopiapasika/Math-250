@@ -1,0 +1,204 @@
+---
+title: "Horror Movie Sub Genres"
+author: "Utopia Pasika"
+format: html
+code-fold: true
+embed-resources: true
+---
+
+```{r}
+#| label: setup
+#| message: false
+
+library(tidyverse)
+library(gt)
+library(dplyr)
+library(naniar)
+horror_movies <- read.csv("horror_movies.csv")
+```
+
+## Initial exploration
+
+I am interested in the additional genres of the movies in the `horror_movies` data set.[^1]
+
+The `horror_movies` data set was not quite tidy enough for my purposes, so I spent way too much time just trying to figure out how to fix it.
+
+```{r}
+#| label: data wrangling
+#| warning: false
+
+genre.v <- c("genre1", 
+           "genre2",
+           "genre3",
+           "genre4",
+           "genre5",
+           "genre6",
+           "genre7",
+           "genre8",
+           "genre9",
+           "genre10",
+           "genre11",
+           "genre12",
+           "genre13",
+           "genre14",
+           "genre15",
+           "genre16")
+
+horror_movies_genre <- horror_movies |> 
+  separate(col = genre_names,
+           into = genre.v,
+           sep = ", ",
+           remove = TRUE) |> 
+  mutate(release_date = ymd(release_date),
+         across(genre.v, ~na_if(., "Horror" )),
+         across(genre.v, ~na_if(., "Animation" )), # gave up on vectors
+         across(genre.v, ~na_if(., "TV Movie" ))) |> # finding the more elegant solution was taking longer than just using this
+  select(-c(overview, 
+            tagline,
+            poster_path,
+            adult,
+            backdrop_path,
+            id,
+            original_title)) |> 
+  pivot_longer(cols = starts_with("genre"),
+               names_to = "genre_col",
+               values_to = "genre") |> 
+  filter(!is.na(genre)) |> 
+  group_by(genre) |> 
+  mutate(genre = recode(genre, "Documentary" = "Doc."),
+         genre = recode(genre, "Science Fiction" = "Sci-Fi"),
+         genre = recode(genre,"Adventure" = "Adv."),
+         genre = recode(genre, "Romance" = "Rom.")) #tinkering in this section mentioned in my next code chunk note
+```
+
+After TWO (2!!) weeks of trial and error, I finally found a solution!
+
+I assigned the genre "Horror" to NA since this data set includes only horror movies; it felt redundant. Now "NA" represents the "Horror" genre.
+
+I also assigned the "Animation" genre to NA, because I feel that animation is not a genre, but a medium.
+
+I'm also making the choice to assign NA values to the "TV Movie" genre because that just describes how the movie was first released.[^2]
+
+To save some space in later visualizations, I shortened the "Documentary" genre to "Doc.," "Science Fiction" to "Sci-Fi.," "Adventure" to "Adv.," and "Romance" to "Rom." 
+
+Let's take a look at the data now:
+
+```{r}
+horror_movies_genre |> 
+  count(genre, name = "n") |> 
+  arrange(desc(n)) |> 
+  gt() |> 
+  tab_header(title = "Horror movie genres") |> 
+  cols_label(n = "Count") # I was tinkering with the data wrangling and it made one of the gt column labels disappear?? I don't think it interferes with the function of the table though.
+```
+
+It isn't surprising that the most common genre of horror movie is "Thriller," as the label is assigned to many horror movies in order to increase the potential audience.[^3]
+
+## Sub genre and ratings
+
+In the data set, there are two variables: `vote_count` and `vote_average`. I'm assuming that "votes" are ratings from different critics or websites such as Rotten Tomatoes.  With this in mind, `vote_count` is the number of sources of ratings for each movie, and `vote_average` is the average of all of the ratings for each movie.
+
+This leads me to wonder, which sub genres are the highest rated within horror?
+
+```{r}
+horror_movies_genre_votes <- horror_movies_genre |> 
+  summarize(avg_vote_count = mean(vote_count), 
+            avg_vote_average = mean(vote_average)) |> 
+  group_by(genre)
+
+ggplot(horror_movies_genre_votes,
+       aes(x = genre,
+           y = avg_vote_average,
+           size = avg_vote_count)) + 
+  geom_point() +
+  labs(x = "Genre",
+       y = "Average rating",
+       size = "Average vote count",
+       title = "Average ratings of horror movie sub genres") +
+  theme(legend.position = "bottom")
+```
+
+We see that "Family" horror movies receive the highest rating. But what is the family horror movie?
+
+Family horror movies are a sub genre of horror movies that focus on dynamics within a family or household as things are happening in the movie.  For example, a young couple could be moving into their first home, but it turns out it's haunted and terrible things then happen; the dynamics of generational trauma or mental illness could be explored.[^4]  
+
+The fears explored in this sub genre, while there may be supernatural elements, are realistic fears to have. What if the house you bought for a steal was actually because it had squatters?  Now what if those squatters were demons?
+
+Everyone can relate to some aspect of a family horror movie, and that helps them perform well in terms of ratings when compared with other horror movies.
+
+## Sub genres through the years
+
+The horror movies in this data set go back to the 1950s, but the horror genre has been around for much longer, dating back to the 1890s just in the film industry.[^5]
+
+Since this data set covers around 70 years of the horror movie genre, it's likely to have gone through difference phases and trends regarding its many sub genres.
+
+Let's take a peek:
+
+```{r}
+horror_movies_genre_date <- horror_movies_genre |>
+  mutate(release_year = year(release_date)) |>
+  group_by(genre, 
+           release_year) |>
+  summarise(n_movies = n(), 
+            .groups = "drop")
+
+horror_movies_genre_date1 <- horror_movies_genre_date |> 
+  filter(genre == "Thriller"|
+         genre == "Comedy"|
+         genre == "Drama"|
+         genre ==  "Mystery"|
+         genre ==  "Sci-Fi"|
+         genre == "Fantasy"|
+         genre == "Action"|
+         genre == "Crime")
+
+horror_movies_genre_date2 <- horror_movies_genre_date |> 
+  filter(genre == "Adv."|
+         genre == "Rom."|
+         genre == "Doc."|
+         genre == "Music"|
+         genre == "Family"|
+         genre == "Western"|
+         genre == "History"|
+         genre == "War")
+
+ggplot(horror_movies_genre_date1,
+       aes(x = release_year,
+           y = n_movies,
+           color = genre)) + 
+  geom_line(linewidth = 1) + 
+  scale_color_brewer(palette = "Dark2") + 
+  labs(x = "Release year",
+       y = "Movies released",
+       title = "Released horror movies by sub genre (a)")
+
+ggplot(horror_movies_genre_date2,
+       aes(x = release_year,
+           y = n_movies,
+           color = genre)) + 
+  geom_line(linewidth = 1) + 
+  scale_color_brewer(palette = "Dark2") + 
+  labs(x = "Release year",
+       y = "Movies released",
+       title = "Released horror movies by sub genre (b)")
+
+```
+
+There is A LOT going on here.  Plot (a) has the top most abundant sub genres, and plot (b) has the bottom half. Note they are on different y-axis scales.
+
+In plot (a), all of the genres closely follow the same trend, with thrillers being the most common.  There is a peak in the mystery sub genre in the late 1950s, however.
+
+In plot (b), adventure movies are the most common until the 1990s. Afterwards, Romance takes the lead.
+
+These plots were split apart from each other in order to make the lines easier to visually separate from each other.  Since they are part of the same overall plot, we can see that thrillers have almost always dominated the larger horror genre.
+
+## Final Remarks
+
+I found that thrillers have almost always been the most common type of horror movie, but family horror movies receive the highest ratings on average.
+
+
+[^1]: [Tasha Piro](https://github.com/tashapiro/horror-movies)
+[^2]: [Wikipedia](https://en.wikipedia.org/wiki/Television_film)
+[^3]: [Industrial Scripts](https://industrialscripts.com/thriller-vs-horror/)
+[^4]: [The Courier](https://codcourier.org/a-look-at-the-family-haunting-genre-of-scary-movies/)
+[^5]: [Albany County Public Library](https://www.acplwy.org/the-birth-of-horror)
